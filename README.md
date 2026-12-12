@@ -239,12 +239,13 @@ The same apt repository carries Ubuntu's QEMU rebuilt with the patches in
 hypervisor installs from the `qemu` source (`qemu-system-x86`, `-common`, `-gui`,
 `-modules-opengl`, `-modules-spice`, `qemu-block-extra`, `qemu-utils`). Ubuntu's
 `qemu-system-data` stays as it is. Hosts get them as exact pins in their OS release.
+The source build now targets `+ezgh3`, which adds patch 0007. Building the source
+doesn't publish the packages or update a host.
 
 - [`0001`](qemu/patches/0001-block-throttle-count-a-discard-as-one-request-not-by.patch):
   the throttle filter charged a discard's full length to the group's bps buckets, so a
   guest trimming free space used up its volume's MB/s budget and its writes waited for
-  seconds behind the trims. A discard now counts as one request of no bytes: still
-  against the IOPS limits, never against the bps ones.
+  seconds behind the trims. A forwarded discard counts as one request of zero bytes.
 - [`0002`](qemu/patches/0002-hw-usb-hcd-xhci-Set-reentrancy-guard-in-timer-functi.patch)–[`0004`](qemu/patches/0004-hw-usb-hcd-xhci-More-reentrancy-guard-fixes-for-the-.patch),
   upstream f91b0544fe1f, 89e653b77369 and cfa70f3a82f5, unchanged: qemu-xhci ran its timers
   (0002, CVE-2026-17588) and its USB port and bus callbacks (0004, CVE-2026-111819:
@@ -264,12 +265,31 @@ hypervisor installs from the `qemu` source (`qemu-system-x86`, `-common`, `-gui`
   limit is unset), and the backend allocates each request. It now asks for at most 64 KiB
   at a time; a larger buffer comes back partly filled and further requests follow while
   buffers remain. Upstream caps the same size in the backend (70074cc48f45).
+- [`0007`](qemu/patches/0007-block-throttle-skip-ignored-discards.patch):
+  libvirt puts `discard=unmap` on both throttle filters even on a volume whose
+  encrypted disk ignores TRIM. A fragmented trim could therefore spend thousands
+  of IOPS on commands the disk ignores. Each throttle looks through adjacent
+  throttles and skips the wait only when QEMU will ignore the discard. The
+  request still follows QEMU's normal validation path. An intervening filter
+  that accepts discards keeps the charge. Explicit zero writes still use both
+  bandwidth and IOPS.
 
-[`qemu/check.sh`](qemu/check.sh) tests this with `qemu-io` over a `null-co` disk (no
-guest or KVM): a 4 KiB write after a 100 MiB discard through a 10 MB/s group must
-finish in under 1 s (stock QEMU: 10.4 s), and 30 discards through a 10 IOPS group must
-take at least 1.5 s. Run it on a host after an upgrade; the build runs it against the
-built `qemu-utils` before anything is published.
+[`qemu/check.sh`](qemu/check.sh) checks both limits independently with `qemu-io`.
+A 4 KiB write after a 100 MiB discard through a 10 MB/s group must finish in under
+1 s. At 10 IOPS, 30 forwarded discards must take at least 1.5 s, while 30 ignored
+discards and a write must finish in under 1 s through two groups. A disposable
+file checks the bytes after TRIM and WRITE ZEROES. The build runs the checks
+against the built `qemu-utils` before publication.
+
+In a disposable arm64 fixture, `+ezgh2` and the `+ezgh3` candidate used the same
+LUKS2 RBD disk, one local Ceph 20.2.0 OSD and both filters. The volume limit was
+300 IOPS with a 450 IOPS burst. Each of eight rounds issued 512 disjoint 4 KiB
+discards followed by a 4 KiB write, flush and verified read. With the disk open,
+batched `qemu-io` took 9.037 s and 23.9 ms respectively (five-run medians).
+Without the discards the same writes, flushes and reads took 18.8 and 19.6 ms.
+A Linux guest issuing synchronous `BLKDISCARD` through virtio-blk under TCG took
+9.05 s and 1.41 s (three-run medians). These are local timings. KVM and a
+replicated storage cell have different costs.
 
 [`qemu/guest-check.sh`](qemu/guest-check.sh) boots a disposable Ubuntu guest under the
 installed QEMU and libvirt with hostd's device set and checks normal service from the
@@ -280,8 +300,8 @@ Run it on a test host (root, KVM, `libvirt-daemon-system`, `cloud-image-utils`),
 a hypervisor serving instances.
 
 `OUT=out qemu/build.sh` in `ubuntu:26.04` (amd64, root, the host CA at `/hostca.pem`)
-takes hours, since Ubuntu's rules build every target, and publishes from a
-`qemu-v10.2.1+ds-1ubuntu3.2+ezgh2` tag. The release files hold the source package
+takes hours, since Ubuntu's rules build every target. The matching release tag
+is `qemu-v10.2.1+ds-1ubuntu3.2+ezgh3`. The release files hold the source package
 (`.dsc`, `.debian.tar.xz`, the patches); its `qemu_10.2.1+ds.orig.tar.xz` is
 Ubuntu's, from the same snapshot.
 

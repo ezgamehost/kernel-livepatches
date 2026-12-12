@@ -1,0 +1,46 @@
+Subject: [PATCH] block/throttle: don't queue ignored discards for IOPS
+
+libvirt stacks the volume and instance throttle filters with discard=unmap
+even if the underlying disk ignores TRIM. Charging one request per range
+still lets a fragmented trim stall guest I/O behind thousands of no-ops.
+
+Only bypass the IOPS wait when a chain of throttle filters leads directly
+to a node that will ignore the discard. Pass it down for the usual checks.
+Active discards retain the one-request charge from patch 0001. Reads,
+writes and write zeroes take their normal paths.
+
+Assisted-by: OpenAI Codex
+---
+diff --git a/block/throttle.c b/block/throttle.c
+--- a/block/throttle.c
++++ b/block/throttle.c
+@@ -149,9 +149,26 @@
++static BlockDriver bdrv_throttle;
++
+ static int coroutine_fn GRAPH_RDLOCK
+ throttle_co_pdiscard(BlockDriverState *bs, int64_t offset, int64_t bytes)
+ {
+     ThrottleGroupMember *tgm = bs->opaque;
+-    /* A discard moves no data: one request, no bytes */
+-    throttle_group_co_io_limits_intercept(tgm, 0, THROTTLE_WRITE);
+-
++    BlockDriverState *target = bs->file->bs;
++
++    /*
++     * libvirt sets discard=unmap on each throttle filter, even for a disk
++     * opened with discard=ignore. Only look through adjacent throttles:
++     * other filters (e.g. a mirror) may do real work on discard. Check the
++     * current graph under the read lock, since a reopen can change this.
++     */
++    while ((bdrv_get_flags(target) & BDRV_O_UNMAP) &&
++           target->drv == &bdrv_throttle) {
++        target = target->file->bs;
++    }
++    if (bdrv_get_flags(target) & BDRV_O_UNMAP) {
++        /* A forwarded discard moves no data: one request, no bytes. */
++        throttle_group_co_io_limits_intercept(tgm, 0, THROTTLE_WRITE);
++    }
++
++    /* Keep the normal request validation and error propagation. */
+     return bdrv_co_pdiscard(bs->file, offset, bytes);
+ }
