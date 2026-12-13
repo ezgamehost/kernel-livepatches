@@ -281,7 +281,7 @@ discards and a write must finish in under 1 s through two groups. A disposable
 file checks the bytes after TRIM and WRITE ZEROES. The build runs the checks
 against the built `qemu-utils` before publication.
 
-In a disposable arm64 fixture, `+ezgh2` and `+ezgh3` used the same
+In a disposable fixture, local arm64 builds of `+ezgh2` and `+ezgh3` used the same
 LUKS2 RBD disk, one local Ceph 20.2.0 OSD and both filters. The volume limit was
 300 IOPS with a 450 IOPS burst. Each of eight rounds issued 512 disjoint 4 KiB
 discards followed by a 4 KiB write, flush and verified read. With the disk open,
