@@ -235,11 +235,11 @@ tree to get.ezghcloud.com.
 ## QEMU
 
 The same apt repository carries Ubuntu's QEMU rebuilt with the patches in
-[`qemu/patches`](qemu/patches), as `1:10.2.1+ds-1ubuntu3.2+ezgh2`: the packages a
-hypervisor installs from the `qemu` source (`qemu-system-x86`, `-common`, `-gui`,
+[`qemu/patches`](qemu/patches) as `1:10.2.1+ds-1ubuntu3.2+ezgh3`. Hypervisors
+install seven packages from the `qemu` source (`qemu-system-x86`, `-common`, `-gui`,
 `-modules-opengl`, `-modules-spice`, `qemu-block-extra`, `qemu-utils`). Ubuntu's
 `qemu-system-data` stays as it is. Hosts get them as exact pins in their OS release.
-The source build now targets `+ezgh3`, which adds patch 0007. Building the source
+`+ezgh3` adds patch 0007 for ignored TRIM requests. Building the source
 doesn't publish the packages or update a host.
 
 - [`0001`](qemu/patches/0001-block-throttle-count-a-discard-as-one-request-not-by.patch):
@@ -281,7 +281,7 @@ discards and a write must finish in under 1 s through two groups. A disposable
 file checks the bytes after TRIM and WRITE ZEROES. The build runs the checks
 against the built `qemu-utils` before publication.
 
-In a disposable arm64 fixture, `+ezgh2` and the `+ezgh3` candidate used the same
+In a disposable arm64 fixture, `+ezgh2` and `+ezgh3` used the same
 LUKS2 RBD disk, one local Ceph 20.2.0 OSD and both filters. The volume limit was
 300 IOPS with a 450 IOPS burst. Each of eight rounds issued 512 disjoint 4 KiB
 discards followed by a 4 KiB write, flush and verified read. With the disk open,
