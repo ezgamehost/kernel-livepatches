@@ -330,13 +330,20 @@ needs a stop/start or a live migration to an upgraded host.
 (read-only; the install time is the mtime of dpkg's file list for `qemu-system-x86`): it fails unless `qemu-system-x86` is at `<version>` and no running QEMU started
 before it was installed, and names each stale domain.
 
-Rolling out a new `+ezghN`: register an OS release for each cell that copies the cell's
-current one and changes only the seven pins above (`qemu-system-data` stays Ubuntu's),
-roll it out cell by cell, run `qemu/running-check.sh` on every host, then migrate or
-stop/start each stale domain until it passes. `+ezgh1` and `+ezgh2` live-migrate to each
-other both ways with hostd's device set (they change no migration state); a cell with a single hypervisor
-can only stop/start. A guest-facing fix protects an instance only once its own QEMU
-restarted on the new build.
+For each cell, copy its current OS release and change only the seven pins above.
+Keep Ubuntu's `qemu-system-data`. Roll out one cell at a time, starting with a
+canary. Once all destinations have the new packages, live-migrate stale guests
+and let the product controllers replace managed nodes through host drains.
+A single-hypervisor cell needs a stop/start for ordinary guests. Run
+`qemu/running-check.sh` on every host again. A guest-facing fix protects an
+instance only once its own QEMU runs the new build.
+
+`+ezgh1` and `+ezgh2` supported live migration in both directions with hostd's
+device set. For `+ezgh3` and `+ezgh4`, the vhost-user migration qtest passed in
+both directions with default, legacy and modern VirtIO. A separate KVM canary
+using kernel vhost-net also migrated both ways. It kept the same guest boot ID
+and passed IPv6 metadata and HTTPS checks after each move. Moving a guest back
+to `+ezgh3` restores the old QEMU and its exposure.
 
 ## NFS-Ganesha
 
