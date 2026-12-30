@@ -235,11 +235,12 @@ tree to get.ezghcloud.com.
 ## QEMU
 
 The same apt repository carries Ubuntu's QEMU rebuilt with the patches in
-[`qemu/patches`](qemu/patches) as `1:10.2.1+ds-1ubuntu3.2+ezgh3`. Hypervisors
+[`qemu/patches`](qemu/patches) as `1:10.2.1+ds-1ubuntu3.2+ezgh4`. Hypervisors
 install seven packages from the `qemu` source (`qemu-system-x86`, `-common`, `-gui`,
 `-modules-opengl`, `-modules-spice`, `qemu-block-extra`, `qemu-utils`). Ubuntu's
 `qemu-system-data` stays as it is. Hosts get them as exact pins in their OS release.
-`+ezgh3` adds patch 0007 for ignored TRIM requests. Building the source
+`+ezgh4` retains the seven earlier fixes and adds patches 0008–0014 for
+[CVE-2026-137688](https://ubuntu.com/security/CVE-2026-137688). Building the source
 doesn't publish the packages or update a host.
 
 - [`0001`](qemu/patches/0001-block-throttle-count-a-discard-as-one-request-not-by.patch):
@@ -273,6 +274,22 @@ doesn't publish the packages or update a host.
   request still follows QEMU's normal validation path. An intervening filter
   that accepts discards keeps the charge. Explicit zero writes still use both
   bandwidth and IOPS.
+- [0008](qemu/patches/0008-virtio-pci-reject-repeat-queue-enable.patch)–[0014](qemu/patches/0014-vhost-use-started-state-for-dirty-logging-and-checks.patch)
+  carry the vhost-net series from Proxmox's
+  [initial backport](https://github.com/proxmox/pve-qemu/commit/9bb16f2e07b546a5ddfc556b8eef40f14d5c64c2),
+  [queue state fix](https://github.com/proxmox/pve-qemu/commit/a4ad3b1bba1211c776e1119f2eff6ee38d43bfd5)
+  and [legacy guest and migration fixes](https://github.com/proxmox/pve-qemu/commit/cff6c21fa6e90c9443370d050c54c28543bfaa7d).
+  Apply the series together. The initial fix alone missed legacy guests and
+  could start unused queues. QEMU now tracks which queues actually started,
+  uses that state for migration and teardown, and requires complete RAM mappings
+  for the backend. Patches 0009, 0011 and 0013 adapt the changes to 10.2's
+  inline queue setup and mapping API. The other four are unchanged.
+
+[`qemu/check-virtio-net.sh`](qemu/check-virtio-net.sh) runs seven upstream x86
+qtests before publication, including vhost-user multiqueue, migration and
+reconnect. They use the build's qtest accelerator. Verify kernel vhost-net on
+a canary by migrating a VM to the upgraded host and checking its networking
+and running QEMU before proceeding with the rest of the cell.
 
 [`qemu/check.sh`](qemu/check.sh) checks both limits independently with `qemu-io`.
 A 4 KiB write after a 100 MiB discard through a 10 MB/s group must finish in under
@@ -301,7 +318,7 @@ a hypervisor serving instances.
 
 `OUT=out qemu/build.sh` in `ubuntu:26.04` (amd64, root, the host CA at `/hostca.pem`)
 takes hours, since Ubuntu's rules build every target. The matching release tag
-is `qemu-v10.2.1+ds-1ubuntu3.2+ezgh3`. The release files hold the source package
+is `qemu-v10.2.1+ds-1ubuntu3.2+ezgh4`. The release files hold the source package
 (`.dsc`, `.debian.tar.xz`, the patches); its `qemu_10.2.1+ds.orig.tar.xz` is
 Ubuntu's, from the same snapshot.
 

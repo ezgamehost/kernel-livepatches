@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Thomas Lamprecht <t.lamprecht@proxmox.com>
+Date: Wed, 23 Dec 2026 23:55:57 +0100
+Subject: [PATCH] vhost: refuse rings outside of guest RAM
+
+If a ring is not in guest RAM, address_space_map() returns a temporary
+bounce buffer from the QEMU heap. Its address was passed on to the
+backend, which has no use for such a copy, and which could write to
+freed heap memory if it still used the ring after it got unmapped.
+
+Fail to map such rings instead, as proposed in the report for
+CVE-2026-137688. Starting the queue then fails like for any other
+invalid ring address, and virtio-net falls back to user space.
+
+Signed-off-by: Thomas Lamprecht <t.lamprecht@proxmox.com>
+
+Backport of proxmox/pve-qemu cff6c21fa6e90c9443370d050c54c28543bfaa7d
+(0028-vhost-refuse-rings-outside-of-guest-RAM.patch).
+QEMU 10.2 passes the mapping length by reference. Reject and
+unmap partial mappings here as in 11.1, before returning a pointer
+to the caller. Keep the existing IOMMU path, which passes an IOVA
+directly and never obtains a bounce buffer.
+---
+ {a => b}/hw/virtio/vhost.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/hw/virtio/vhost.c b/hw/virtio/vhost.c
+index 2f4e8a5..b71ea7c 100644
+--- a/hw/virtio/vhost.c
++++ b/hw/virtio/vhost.c
+@@ -456,8 +456,17 @@ static void *vhost_memory_map(struct vhost_dev *dev, hwaddr addr,
+                               hwaddr *plen, bool is_write)
+ {
+     if (!vhost_dev_has_iommu(dev)) {
+-        return address_space_map(dev->vdev->dma_as, addr, plen, is_write,
+-                                 MEMTXATTRS_UNSPECIFIED);
++        hwaddr len = *plen;
++        ram_addr_t offset;
++        void *res = address_space_map(dev->vdev->dma_as, addr, plen, is_write,
++                                      MEMTXATTRS_UNSPECIFIED);
++
++        /* The backend needs a complete mapping in RAM, never a bounce buffer. */
++        if (res && (*plen != len || !memory_region_from_host(res, &offset))) {
++            address_space_unmap(dev->vdev->dma_as, res, *plen, false, 0);
++            return NULL;
++        }
++        return res;
+     } else {
+         return (void *)(uintptr_t)addr;
+     }

@@ -11,7 +11,7 @@
 set -euo pipefail
 
 UBUNTU_VER=1:10.2.1+ds-1ubuntu3.2 # as pinned in the hosts' OS releases
-DEB_VER=10.2.1+ds-1ubuntu3.2+ezgh3 # the tag is qemu-v$DEB_VER
+DEB_VER=10.2.1+ds-1ubuntu3.2+ezgh4 # the tag is qemu-v$DEB_VER
 VERSION=1:$DEB_VER
 # What a hypervisor installs from this source; the rest stay Ubuntu's. qemu-system-data
 # (Architecture: all) is only required >> 1:10.2.1+ds~, so Ubuntu's copy keeps working.
@@ -32,7 +32,7 @@ apt-get build-dep -y -q --arch-only "qemu=$UBUNTU_VER"
 apt-get install -y -q --no-install-recommends dpkg-dev quilt bc git
 # An arch-only build takes the user-mode vDSO archive from the installed qemu-system-data,
 # as Debian's arch builds do (Ubuntu builds arch and indep together, so it doesn't list it).
-apt-get install -y -q --no-install-recommends "qemu-system-data=$UBUNTU_VER"
+apt-get install -y -q --no-install-recommends "qemu-system-data=$UBUNTU_VER" seabios ipxe-qemu
 git config --global --add safe.directory "$REPO"
 
 mkdir -p "$WORK" "$OUT"
@@ -75,6 +75,7 @@ mv debian/changelog.new debian/changelog
 # got the build container killed.
 JOBS=${JOBS:-$(( $(nproc) < 16 ? $(nproc) : 16 ))}
 DEB_BUILD_OPTIONS="nocheck parallel=$JOBS" dpkg-buildpackage --build=source,any -uc -us
+"$REPO/qemu/check-virtio-net.sh" "$PWD/b/qemu"
 cd "$WORK"
 
 # Check the built QEMU before anything is published.
